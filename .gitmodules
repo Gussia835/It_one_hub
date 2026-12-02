@@ -1,0 +1,3 @@
+[submodule "app-dispatcher"]
+	path = app-dispatcher
+	url = https://github.com/Gussia835/app-dispatcher.git
