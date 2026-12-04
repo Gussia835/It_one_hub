@@ -4,3 +4,6 @@
 [submodule "app-changer"]
 	path = app-changer
 	url = https://github.com/Gussia835/app-changer.git
+[submodule "App-adapter"]
+	path = App-adapter
+	url = https://github.com/Gussia835/App-adapter.git

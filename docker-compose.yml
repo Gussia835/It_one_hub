@@ -80,6 +80,25 @@ services:
       - default
       - foodcards-network
 
+  app-adapter:
+    build:
+      context: ./App-adapter
+      dockerfile: Dockerfile
+    container_name: app_adapter
+    ports:
+      - "8083:8083"
+    environment:
+      - GRU_APP_PASSWORD=${GRU_APP_PASSWORD}
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - KAFKA_CONCURRENCY=5
+    depends_on:
+      oracle:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - foodcards-network
+
   app-changer:
     build:
       context: ./app-changer
@@ -92,7 +111,7 @@ services:
       - QUARKUS_DATASOURCE_JDBC_URL=jdbc:postgresql://postgres_db:5432/itone_db
       - QUARKUS_DATASOURCE_USERNAME=itone_user
       - QUARKUS_DATASOURCE_PASSWORD=root
-      - APP_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
       - APP_KAFKA_GROUP_ID_PREFIX=app-changer-group
       - APP_KAFKA_CONCURRENCY_DEFAULT=1
       - APP_KAFKA_CONCURRENCY_GRU_BALANCE=3
@@ -127,6 +146,7 @@ services:
         condition: service_healthy
     networks:
       - foodcards-network
+
 
 volumes:
   postgres_data:
