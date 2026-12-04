@@ -1,0 +1,65 @@
+
+CREATE SEQUENCE GRU.GRU_REJECT_SEQ
+    START WITH 1
+    INCREMENT BY 1
+    NOCACHE;
+
+
+CREATE TABLE GRU.GRU_REJECT_TAB
+(
+    ID               NUMBER(12),
+    SYSTEMACCOUNT    VARCHAR2(32 BYTE),
+    VISTA_TAB_ID     NUMBER(12),
+    UTERRARIO        NUMBER(9),
+    OLDTBAL          NUMBER(20,3),
+    NEWTBAL          NUMBER(20,3),
+    FRONT_TIMESTAMP  DATE,
+    FRONT_STATUS     VARCHAR2(3 BYTE),
+    REJECT_DESC      VARCHAR2(256 BYTE),
+    CHECK_STATUS     VARCHAR2(3 BYTE),
+    CHECK_DESC       VARCHAR2(256 BYTE),
+    CHECK_USER       VARCHAR2(20 BYTE),
+    CHECK_TIMESTAMP  DATE,
+    SVFE_LOAD_ID     VARCHAR2(256 BYTE)          DEFAULT 'None',
+
+    CONSTRAINT pk_gru_reject_tab
+        PRIMARY KEY (ID)
+);
+
+
+--changeset illya:gru-001-sequence
+CREATE SEQUENCE GRU.GRU_VISTA_SEQ
+    START WITH 1
+    INCREMENT BY 1
+    CACHE 5000;
+
+--rollback DROP SEQUENCE GRU.GRU_VISTA_SEQ;
+
+
+--changeset illya:gru-002-vista-table
+CREATE TABLE GRU.GRU_VISTA_TAB
+(
+    ID                 NUMBER(12),
+    SYSTEMACCOUNT      VARCHAR2(32 BYTE),
+    CURRENCY           VARCHAR2(3 BYTE),
+    XALFA              NUMBER(23,3),
+    OPERATION          VARCHAR2(3 BYTE),
+    TIME_STAMP         DATE                       DEFAULT sysdate,
+    POM_ID             NUMBER(12),
+    UTERRARIO          NUMBER(18),
+    OLDTBAL            NUMBER(23,3),
+    NEWTBAL            NUMBER(23,3),
+    ADD_INFO           VARCHAR2(100 BYTE),
+    FILE_ID            NUMBER(12),
+    FOC_STATUS         VARCHAR2(64 BYTE)          DEFAULT 'WAIT',
+    FOC_TS             DATE,
+    FOC_TYPE           VARCHAR2(10 BYTE)          DEFAULT 'IMMEDIATE',
+    SVFE_LOAD_ID       VARCHAR2(36 BYTE)          DEFAULT 'None',
+
+    CONSTRAINT pk_gru_vista_tab
+        PRIMARY KEY (ID)
+);
+
+ALTER TABLE GRU.GRU_VISTA_TAB ADD (
+    TIME_STAMP_UPDATE DATE
+);
