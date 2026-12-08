@@ -10,3 +10,6 @@
 [submodule "Mealcard-File-Generator"]
 	path = Mealcard-File-Generator
 	url = https://github.com/Gussia835/Mealcard-File-Generator.git
+[submodule "FoodCards-Publisher-System"]
+	path = FoodCards-Publisher-System
+	url = https://github.com/Gussia835/FoodCards-Publisher-System.git
