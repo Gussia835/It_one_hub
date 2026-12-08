@@ -7,3 +7,6 @@
 [submodule "App-adapter"]
 	path = App-adapter
 	url = https://github.com/Gussia835/App-adapter.git
+[submodule "Mealcard-File-Generator"]
+	path = Mealcard-File-Generator
+	url = https://github.com/Gussia835/Mealcard-File-Generator.git

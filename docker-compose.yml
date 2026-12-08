@@ -80,6 +80,48 @@ services:
       - default
       - foodcards-network
 
+  generator:
+    build:
+      context: ./Mealcard-File-Generator
+      dockerfile: Dockerfile
+    container_name: generator
+    ports:
+      - "90:90"
+    environment:
+      - SEND_URL=http://publisher:666/files
+      - GRPC_HOST=publisher
+      - GRPC_PORT=6666
+    volumes:
+      - generator_output:/app/out/cards
+    networks:
+      - foodcards-network
+
+  publisher:
+    build:
+      context: ./FoodCards-Publisher-System
+      dockerfile: Dockerfile
+    container_name: publisher
+    ports:
+      - "666:666"
+      - "6666:6666"
+    environment:
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - GRU_APP_PASSWORD=${GRU_APP_PASSWORD}
+      - RECEIVER_DATASOURCE_POM_URL=jdbc:postgresql://postgres_db:5432/itone_db
+      - RECEIVER_DATASOURCE_POM_USERNAME=pom
+      - RECEIVER_DATASOURCE_GRU_URL=jdbc:oracle:thin:@gru_db:1521/XEPDB1
+      - RECEIVER_DATASOURCE_GRU_USERNAME=GRU
+      - APP_FILESPATHS_PROCESS-DIR=/app/incoming
+      - APP_FILESPATHS_TARGET-DIR=/app/target
+    volumes:
+      - ./incoming:/app/incoming
+      - ./target:/app/target
+    depends_on:
+      oracle:
+        condition: service_healthy
+    networks:
+      - foodcards-network
+
   app-adapter:
     build:
       context: ./App-adapter
@@ -88,7 +130,7 @@ services:
     ports:
       - "8083:8083"
     environment:
-      - GRU_APP_PASSWORD=${GRU_APP_PASSWORD:root}
+      - GRU_APP_PASSWORD=root
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
       - KAFKA_CONCURRENCY=5
     depends_on:
@@ -125,6 +167,8 @@ services:
         condition: service_healthy
     networks:
       - foodcards-network
+    volumes:
+      - ~/.gradle:/home/gradle/.gradle
 
   app-dispatcher:
     build:
