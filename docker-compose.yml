@@ -32,17 +32,17 @@ services:
     image: gvenzl/oracle-xe:11-slim
     container_name: itone_oracle
     environment:
-      ORACLE_PASSWORD: root
+      ORACLE_PASSWORD: ${ORACLE_SYS_PASSWORD}
       APP_USER: gru
-      APP_USER_PASSWORD: root
+      APP_USER_PASSWORD: ${GRU_APP_PASSWORD}
       TZ: Europe/Moscow
     ports:
       - "1521:1521"
     volumes:
-      - oracledata:/u01/app/oracle
+      - oracledata:/u01/app/oracle/oradata
       - ./init-db/oracle:/container-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "echo 'SELECT 1 FROM DUAL;' | sqlplus -S system/root@//localhost:1521/XE || exit 1"]
+      test: [ "CMD-SHELL", "echo 'SELECT 1 FROM DUAL;' | sqlplus -S system/${ORACLE_SYS_PASSWORD}@//localhost:1521/XE || exit 1" ]
       interval: 15s
       timeout: 10s
       retries: 10
@@ -88,11 +88,15 @@ services:
     ports:
       - "90:90"
     environment:
-      - SEND_URL
-      - GRPC_HOST
-      - GRPC_PORT
+      - SEND_URL=${SEND_URL}
+      - GRPC_HOST=${GRPC_HOST}
+      - GRPC_PORT=${GRPC_PORT}
+      - DB_PASSWORD=${POSTGRES_PASSWORD}
     volumes:
       - generator_output:/app/out/cards
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - foodcards-network
 
@@ -105,11 +109,12 @@ services:
       - "666:666"
       - "6666:6666"
     environment:
+      - SPRING_DATASOURCE_URL=jdbc:oracle:thin:@//itone_oracle:1521/XE
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
       - GRU_APP_PASSWORD=${GRU_APP_PASSWORD}
       - RECEIVER_DATASOURCE_POM_URL=jdbc:postgresql://postgres_db:5432/itone_db
       - RECEIVER_DATASOURCE_POM_USERNAME=itone_user
-      - RECEIVER_DATASOURCE_GRU_URL=jdbc:oracle:thin:@itone_oracle:1521:XE
+      - RECEIVER_DATASOURCE_GRU_URL=jdbc:oracle:thin:@//itone_oracle:1521/XE
       - RECEIVER_DATASOURCE_GRU_USERNAME=GRU
       - APP_FILESPATHS_PROCESS-DIR=/app/incoming
       - APP_FILESPATHS_TARGET-DIR=/app/target
@@ -120,7 +125,7 @@ services:
       oracle:
         condition: service_healthy
       postgres:
-        condition: service_started
+        condition: service_healthy
     networks:
       - foodcards-network
 
@@ -132,8 +137,10 @@ services:
     ports:
       - "8083:8083"
     environment:
-      - GRU_APP_PASSWORD=root
-      - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - SPRING_DATASOURCE_URL=jdbc:oracle:thin:@//itone_oracle:1521/XE
+      - SPRING_DATASOURCE_USERNAME=ACC_APP_ADAPTER
+      - SPRING_DATASOURCE_PASSWORD=${GRU_APP_PASSWORD}
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=itone_kafka:29092
       - KAFKA_CONCURRENCY=5
     depends_on:
       oracle:
@@ -154,17 +161,22 @@ services:
       - QUARKUS_PROFILE=prod
       - QUARKUS_DATASOURCE_JDBC_URL=jdbc:postgresql://postgres_db:5432/itone_db
       - QUARKUS_DATASOURCE_USERNAME=itone_user
-      - QUARKUS_DATASOURCE_PASSWORD=root
-      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - QUARKUS_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD}
+      - CHANGER_DB_SCHEMA=ACC_APP_CHANGER
+      - LIQUIBASE_ENABLED=true
+      - LOG_FILE_ENABLED=true
+      - LOG_FILE_PATH=/work/logs/app-changer.log
+      - KAFKA_BOOTSTRAP_SERVERS=itone_kafka:29092
       - APP_KAFKA_GROUP_ID_PREFIX=app-changer-group
       - APP_KAFKA_CONCURRENCY_DEFAULT=1
       - APP_KAFKA_CONCURRENCY_GRU_BALANCE=3
       - DISPATCHER_URL=http://app-dispatcher:8080
-      - DISPATCHER_LOGIN=changer_user
+      - DISPATCHER_LOGIN=${DISPATCHER_LOGIN}
+      - DISPATCHER_PASSWORD=${DISPATCHER_PASSWORD}
       # - JASYPT_ENCRYPTOR_PASSWORD=${JASYPT_ENCRYPTOR_PASSWORD}
     depends_on:
       postgres:
-        condition: service_started
+        condition: service_healthy
       kafka:
         condition: service_healthy
     networks:
@@ -183,11 +195,15 @@ services:
       - QUARKUS_PROFILE=prod
       - QUARKUS_DATASOURCE_JDBC_URL=jdbc:postgresql://postgres_db:5432/itone_db
       - QUARKUS_DATASOURCE_USERNAME=itone_user
-      - QUARKUS_DATASOURCE_PASSWORD=root
+      - QUARKUS_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD}
+      - DISPATCHER_DB_SCHEMA=ACC_APP_DISPATCHER
+      - LIQUIBASE_ENABLED=true
+      - LOG_FILE_ENABLED=true
+      - LOG_FILE_PATH=/work/logs/app-dispatcher.log
       # - JASYPT_ENCRYPTOR_PASSWORD=${JASYPT_ENCRYPTOR_PASSWORD}
     depends_on:
       postgres:
-        condition: service_started
+        condition: service_healthy
       kafka:
         condition: service_healthy
     networks:
@@ -195,6 +211,7 @@ services:
 
 
 volumes:
+
   postgres_data:
   oracledata:
   generator_output:

@@ -1,4 +1,6 @@
-CREATE OR REPLACE PROCEDURE "ACC_APP_CHANGER".changer_data_account(
+CREATE SCHEMA IF NOT EXISTS acc_app_changer;
+
+CREATE OR REPLACE PROCEDURE acc_app_changer.changer_data_account(
     IN cur_in_name VARCHAR,
     INOUT cur_out_name VARCHAR,
     INOUT code INT,
