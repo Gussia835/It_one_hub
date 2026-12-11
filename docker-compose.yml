@@ -153,7 +153,7 @@ services:
   app-changer:
     build:
       context: ./app-changer
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.native
     container_name: app_changer
     ports:
       - "8089:8080"
@@ -181,13 +181,11 @@ services:
         condition: service_healthy
     networks:
       - foodcards-network
-    volumes:
-      - ~/.gradle:/home/gradle/.gradle
 
   app-dispatcher:
     build:
       context: ./app-dispatcher
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.native
     container_name: app_dispatcher
     ports:
       - "8088:8080"
@@ -210,8 +208,19 @@ services:
       - foodcards-network
 
 
-volumes:
+  config-server:
+    build:
+      context: ./config-server
+      dockerfile: Dockerfile.native
+    container_name: config_server
+    ports:
+      - "8888:8888"
+    environment:
+      - JASYPT_ENCRYPTOR_PASSWORD=${JASYPT_ENCRYPTOR_PASSWORD}
+    networks:
+      - foodcards-network
 
+volumes:
   postgres_data:
   oracledata:
   generator_output:
