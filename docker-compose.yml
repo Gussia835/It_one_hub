@@ -87,6 +87,7 @@ services:
     container_name: generator
     ports:
       - "90:90"
+      - "8090:8090"
     environment:
       - SEND_URL=${SEND_URL}
       - GRPC_HOST=${GRPC_HOST}
@@ -204,19 +205,6 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
-    networks:
-      - foodcards-network
-
-
-  config-server:
-    build:
-      context: ./config-server
-      dockerfile: Dockerfile.native
-    container_name: config_server
-    ports:
-      - "8888:8888"
-    environment:
-      - JASYPT_ENCRYPTOR_PASSWORD=${JASYPT_ENCRYPTOR_PASSWORD}
     networks:
       - foodcards-network
 

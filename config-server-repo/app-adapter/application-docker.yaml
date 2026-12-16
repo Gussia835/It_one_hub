@@ -1,0 +1,53 @@
+# Настройки App-adapter (Spring Boot), профиль docker.
+# Значения ниже совпадают с локальным application.yml и нужны как рабочий пример:
+# меняйте их здесь, чтобы применить изменения без пересборки образа.
+
+server:
+  port: 8083
+  shutdown: graceful
+
+spring:
+  application:
+    name: app-adapter
+  kafka:
+    consumer:
+      group-id: app-adapter-group
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+
+app:
+  kafka:
+    batch-size: 100
+    sleep-time-ms: "5 sec"
+    topic-out-balance: gru.balance.out
+    topic-in-balance: gru.balance.in
+    topic-out-food: gru.food.out
+    topic-in-food: gru.food.in
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  metrics:
+    tags:
+      application: app-adapter
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      slo:
+        http.server.requests: 50ms,100ms,250ms,500ms,1s
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+
+# Пароль Oracle можно держать в Vault KV v2 (поле создаёт vault-init):
+# spring:
+#   datasource:
+#     password: "vault:secret/data/itone/app-adapter#oracle_password"

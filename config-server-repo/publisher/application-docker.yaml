@@ -1,0 +1,51 @@
+# Настройки FoodCards-Publisher-System (Spring Boot), профиль docker.
+
+server:
+  port: 666
+
+grpc:
+  server:
+    port: 6666
+
+app:
+  filespaths:
+    process-dir: /app/incoming
+    target-dir: /app/target
+
+scheduler:
+  scan:
+    frequency: 10000
+  cleanup:
+    start: "0 0 2 * * ?"
+    lifespan: 30
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  metrics:
+    tags:
+      application: publisher
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      slo:
+        http.server.requests: 50ms,100ms,250ms,500ms,1s
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+
+# Пароли БД можно держать в Vault KV v2 (поля создаёт vault-init):
+# receiver:
+#   datasource:
+#     pom:
+#       password: "vault:secret/data/itone/publisher#postgres_password"
+#     gru:
+#       password: "vault:secret/data/itone/publisher#oracle_password"

@@ -1,0 +1,351 @@
+# Полный стек с централизованной конфигурацией:
+# Vault (KV v2 + Transit) + config-server + вся инфраструктура и сервисы It_one_hub.
+#
+# Подготовка:
+#   cp .env.example .env
+# Запуск:
+#   docker compose -f docker-compose-config.yml up -d --build
+#
+# Не поднимайте одновременно с docker-compose.yml: имена контейнеров и порты совпадают.
+#
+# Приоритет настроек: environment в compose > config-server > локальные файлы сервисов.
+
+services:
+  # --- Хранилище секретов ---------------------------------------------------
+  vault:
+    image: hashicorp/vault:1.15
+    container_name: itone_vault
+    # У образа hashicorp/vault entrypoint уже содержит "server -config=...",
+    # поэтому передаём только "server", иначе получим конфликт аргументов.
+    command: ["server"]
+    environment:
+      VAULT_ADDR: http://127.0.0.1:8200
+      TZ: Europe/Moscow
+    ports:
+      - "8200:8200"
+    volumes:
+      - ./vault/config/vault.hcl:/vault/config/vault.hcl:ro
+      - vault_data:/vault/file
+    healthcheck:
+      test: ["CMD-SHELL", "vault status >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - foodcards-network
+
+  # Инициализация: init -> unseal -> KV v2 -> Transit -> service token -> seed секретов.
+  vault-init:
+    image: hashicorp/vault:1.15
+    container_name: itone_vault_init
+    entrypoint: ["/bin/sh", "/vault/init.sh"]
+    environment:
+      VAULT_ADDR: http://vault:8200
+      VAULT_SERVICE_TOKEN: ${VAULT_SERVICE_TOKEN:-itone-local-root-token-0001}
+      VAULT_TRANSIT_KEY: ${CONFIG_SERVER_SECRETS_VAULT_TRANSIT_KEY:-itone-config}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      ORACLE_PASSWORD: ${ORACLE_SYS_PASSWORD:-gru_password_sys}
+      TZ: Europe/Moscow
+    volumes:
+      - ./vault/init-and-unseal.sh:/vault/init.sh:ro
+      - vault_init:/vault/init
+    depends_on:
+      vault:
+        condition: service_started
+    restart: "no"
+    networks:
+      - foodcards-network
+
+  # --- Сервер конфигурации --------------------------------------------------
+  config-server:
+    image: itone-config-server:local
+    build:
+      context: ./config-server
+      dockerfile: Dockerfile.native
+    container_name: config_server
+    ports:
+      - "8888:8080"
+    environment:
+      CONFIG_SERVER_GIT_REPO_URL: ${CONFIG_SERVER_GIT_REPO_URL:-https://github.com/Gussia835/hub_configurations.git}
+      CONFIG_SERVER_GIT_BRANCH: ${CONFIG_SERVER_GIT_BRANCH:-main}
+      CONFIG_SERVER_GIT_LOCAL_DIR: /tmp/config-repo
+      CONFIG_SERVER_GIT_SYNC_INTERVAL: 30s
+      CONFIG_SERVER_SECRETS_MODE: ${CONFIG_SERVER_SECRETS_MODE:-all}
+      CONFIG_SERVER_SECRETS_STRICT: ${CONFIG_SERVER_SECRETS_STRICT:-false}
+      CONFIG_SERVER_SECRETS_VAULT_ADDRESS: http://vault:8200
+      CONFIG_SERVER_SECRETS_VAULT_TRANSIT_KEY: ${CONFIG_SERVER_SECRETS_VAULT_TRANSIT_KEY:-itone-config}
+      VAULT_TOKEN: ${VAULT_SERVICE_TOKEN:-itone-local-root-token-0001}
+      JASYPT_ENCRYPTOR_PASSWORD: ${JASYPT_ENCRYPTOR_PASSWORD:-change-me}
+      TZ: Europe/Moscow
+    depends_on:
+      vault-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/q/health/ready >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      - foodcards-network
+
+  # --- Инфраструктура -------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres_db
+    command: >
+      postgres
+      -c timezone=Europe/Moscow
+      -c synchronous_commit=off
+      -c shared_buffers=512MB
+      -c checkpoint_timeout=15min
+    environment:
+      POSTGRES_DB: itone_db
+      POSTGRES_USER: itone_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      TZ: Europe/Moscow
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db/postgres:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U itone_user -d itone_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - foodcards-network
+
+  oracle:
+    image: gvenzl/oracle-xe:11-slim
+    container_name: itone_oracle
+    environment:
+      ORACLE_PASSWORD: ${ORACLE_SYS_PASSWORD:-gru_password_sys}
+      APP_USER: gru
+      APP_USER_PASSWORD: ${GRU_APP_PASSWORD:-root}
+      TZ: Europe/Moscow
+    ports:
+      - "1521:1521"
+    volumes:
+      - oracledata:/u01/app/oracle/oradata
+      - ./init-db/oracle:/container-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "echo 'SELECT 1 FROM DUAL;' | sqlplus -S system/${ORACLE_SYS_PASSWORD:-gru_password_sys}@//127.0.0.1:1521/XE || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    networks:
+      - foodcards-network
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: itone_kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@itone_kafka:29093"
+      KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092,CONTROLLER://0.0.0.0:29093"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://itone_kafka:29092,PLAINTEXT_HOST://localhost:9092"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_LOG_DIRS: "/tmp/kraft-combined-logs"
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+    healthcheck:
+      test: ["CMD-SHELL", "cub kafka-ready -b itone_kafka:29092 1 20 || exit 1"]
+      interval: 5s
+      timeout: 10s
+      retries: 15
+    networks:
+      - foodcards-network
+
+  # --- Прикладные сервисы ---------------------------------------------------
+  generator:
+    build:
+      context: ./Mealcard-File-Generator
+      dockerfile: Dockerfile
+    container_name: generator
+    ports:
+      - "90:90"
+      - "8090:8090"
+    environment:
+      SYS_CONFIG_SERVER_URL: http://config-server:8080
+      SYS_CONFIG_PROFILE: docker
+      SYS_CONFIG_ENABLED: "true"
+      SYS_CONFIG_FAIL_FAST: "true"
+      SEND_URL: ${SEND_URL:-http://publisher:666/files}
+      GRPC_HOST: ${GRPC_HOST:-publisher}
+      GRPC_PORT: ${GRPC_PORT:-6666}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      TZ: Europe/Moscow
+    volumes:
+      - generator_output:/app/out/cards
+    depends_on:
+      postgres:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - foodcards-network
+
+  publisher:
+    build:
+      context: ./FoodCards-Publisher-System
+      dockerfile: Dockerfile
+    container_name: publisher
+    ports:
+      - "666:666"
+      - "6666:6666"
+    environment:
+      SYS_CONFIG_SERVER_URL: http://config-server:8080
+      SYS_CONFIG_PROFILE: docker
+      SYS_CONFIG_ENABLED: "true"
+      SYS_CONFIG_FAIL_FAST: "true"
+      SPRING_DATASOURCE_URL: jdbc:oracle:thin:@//itone_oracle:1521/XE
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      GRU_APP_PASSWORD: ${GRU_APP_PASSWORD:-root}
+      RECEIVER_DATASOURCE_POM_URL: jdbc:postgresql://postgres_db:5432/itone_db
+      RECEIVER_DATASOURCE_POM_USERNAME: itone_user
+      RECEIVER_DATASOURCE_GRU_URL: jdbc:oracle:thin:@//itone_oracle:1521/XE
+      RECEIVER_DATASOURCE_GRU_USERNAME: GRU
+      APP_FILESPATHS_PROCESS-DIR: /app/incoming
+      APP_FILESPATHS_TARGET-DIR: /app/target
+      TZ: Europe/Moscow
+    volumes:
+      - ./incoming:/app/incoming
+      - ./target:/app/target
+    depends_on:
+      oracle:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - foodcards-network
+
+  app-adapter:
+    build:
+      context: ./App-adapter
+      dockerfile: Dockerfile
+    container_name: app_adapter
+    ports:
+      - "8083:8083"
+    environment:
+      SYS_CONFIG_SERVER_URL: http://config-server:8080
+      SYS_CONFIG_PROFILE: docker
+      SYS_CONFIG_ENABLED: "true"
+      SYS_CONFIG_FAIL_FAST: "true"
+      SPRING_DATASOURCE_URL: jdbc:oracle:thin:@//itone_oracle:1521/XE
+      SPRING_DATASOURCE_USERNAME: ACC_APP_ADAPTER
+      SPRING_DATASOURCE_PASSWORD: ${GRU_APP_PASSWORD:-root}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: itone_kafka:29092
+      KAFKA_CONCURRENCY: "5"
+      TZ: Europe/Moscow
+    depends_on:
+      oracle:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - foodcards-network
+
+  app-changer:
+    build:
+      context: ./app-changer
+      dockerfile: Dockerfile.native
+    container_name: app_changer
+    ports:
+      - "8089:8080"
+    environment:
+      SYS_CONFIG_SERVER_URL: http://config-server:8080
+      SYS_CONFIG_PROFILE: docker
+      SYS_CONFIG_ENABLED: "true"
+      SYS_CONFIG_FAIL_FAST: "true"
+      QUARKUS_PROFILE: prod
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres_db:5432/itone_db
+      QUARKUS_DATASOURCE_USERNAME: itone_user
+      QUARKUS_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      CHANGER_DB_SCHEMA: ACC_APP_CHANGER
+      LIQUIBASE_ENABLED: "true"
+      LOG_FILE_ENABLED: "true"
+      LOG_FILE_PATH: /work/logs/app-changer.log
+      KAFKA_BOOTSTRAP_SERVERS: itone_kafka:29092
+      APP_KAFKA_GROUP_ID_PREFIX: app-changer-group
+      APP_KAFKA_CONCURRENCY_DEFAULT: "1"
+      APP_KAFKA_CONCURRENCY_GRU_BALANCE: "3"
+      DISPATCHER_URL: http://app-dispatcher:8080
+      DISPATCHER_LOGIN: ${DISPATCHER_LOGIN:-changer_user}
+      DISPATCHER_PASSWORD: ${DISPATCHER_PASSWORD:-secret}
+      TZ: Europe/Moscow
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+      app-dispatcher:
+        condition: service_started
+    restart: unless-stopped
+    networks:
+      - foodcards-network
+
+  app-dispatcher:
+    build:
+      context: ./app-dispatcher
+      dockerfile: Dockerfile.native
+    container_name: app_dispatcher
+    ports:
+      - "8088:8080"
+    environment:
+      SYS_CONFIG_SERVER_URL: http://config-server:8080
+      SYS_CONFIG_PROFILE: docker
+      SYS_CONFIG_ENABLED: "true"
+      SYS_CONFIG_FAIL_FAST: "true"
+      QUARKUS_PROFILE: prod
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres_db:5432/itone_db
+      QUARKUS_DATASOURCE_USERNAME: itone_user
+      QUARKUS_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      DISPATCHER_DB_SCHEMA: ACC_APP_DISPATCHER
+      LIQUIBASE_ENABLED: "true"
+      LOG_FILE_ENABLED: "true"
+      LOG_FILE_PATH: /work/logs/app-dispatcher.log
+      TZ: Europe/Moscow
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - foodcards-network
+
+volumes:
+  postgres_data:
+  oracledata:
+  generator_output:
+  vault_data:
+  vault_init:
+
+networks:
+  foodcards-network:
+    driver: bridge
