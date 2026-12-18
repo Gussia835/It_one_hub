@@ -1,4 +1,5 @@
-# Overlay для наблюдаемости: Prometheus + Grafana + kafka-exporter.
+# Overlay для наблюдаемости: Prometheus + Grafana + kafka-exporter
+# + Loki + Grafana Alloy (сбор логов docker-контейнеров).
 #
 # Подключается ПОВЕРХ основного compose, текущие запуски не меняет:
 #   docker compose -f docker-compose.yml -f docker-compose-metrics.yml \
@@ -62,6 +63,46 @@ services:
       - default
       - foodcards-network
 
+  loki:
+    image: grafana/loki:3.2.1
+    container_name: loki
+    profiles: ["metrics"]
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./observability/loki/loki-config.yml:/etc/loki/local-config.yaml:ro
+      - loki_data:/loki
+    command:
+      - -config.file=/etc/loki/local-config.yaml
+    restart: unless-stopped
+    networks:
+      - default
+      - foodcards-network
+
+  alloy:
+    image: grafana/alloy:v1.5.1
+    container_name: alloy
+    profiles: ["metrics"]
+    ports:
+      - "12345:12345"
+    volumes:
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy_data:/var/lib/alloy/data
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    depends_on:
+      - loki
+    restart: unless-stopped
+    networks:
+      - default
+      - foodcards-network
+
 volumes:
   prometheus_data:
   grafana_data:
+  loki_data:
+  alloy_data:

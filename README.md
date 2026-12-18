@@ -51,9 +51,9 @@ docker compose -f docker-compose-generator.yml up -d --build
 | generator (HTTP / метрики) | 90 / 8090 |
 | PostgreSQL / Oracle / Kafka | 5433 / 1521 / 9092 |
 
-### Наблюдаемость (Prometheus + Grafana)
+### Наблюдаемость (Prometheus + Grafana + Loki + Alloy)
 
-Метрики поднимаются отдельным overlay-файлом поверх любого основного compose:
+Метрики и логи поднимаются отдельным overlay-файлом поверх любого основного compose:
 
 ```bash
 docker compose -f docker-compose-config.yml -f docker-compose-metrics.yml \
@@ -67,11 +67,48 @@ docker compose -f docker-compose-config.yml -f docker-compose-metrics.yml \
 | Prometheus | `prometheus` | 9090 → 9090 |
 | Grafana | `grafana` | 3000 → 3000 |
 | kafka-exporter | `kafka-exporter` | 9308 → 9308 |
+| Loki | `loki` | 3100 → 3100 |
+| Grafana Alloy | `alloy` | 12345 → 12345 (UI/метрики) |
 
 Grafana: <http://localhost:3000>, логин `admin`, пароль — `GRAFANA_ADMIN_PASSWORD`
-(по умолчанию `admin`). Через provisioning создаются datasource `Prometheus` (uid `prometheus`),
-папка `itone` с дашбордами `itone-overview`, `itone-jvm`, `itone-pipeline` и правила алертов
-`ServiceDown`, `HighHttpErrorRate`, `KafkaConsumerLagHigh`, `JvmHeapHigh`.
+(по умолчанию `admin`). Через provisioning создаются datasources `Prometheus` (uid `prometheus`)
+и `Loki` (uid `loki`), папка `itone` с дашбордами `itone-overview`, `itone-jvm`, `itone-pipeline`,
+`itone-logs` и правила алертов `ServiceDown`, `HighHttpErrorRate`, `KafkaConsumerLagHigh`,
+`JvmHeapHigh`.
+
+#### Логи: Loki + Grafana Alloy
+
+`alloy` читает stdout/stderr всех контейнеров compose через Docker socket
+(`/var/run/docker.sock:ro`) и отправляет их в `loki` (`http://loki:3100/loki/api/v1/push`).
+Логи самих `alloy` и `loki` исключены из сбора, чтобы избежать петли. Данные Loki хранятся
+в volume `loki_data` с retention 7 дней (`observability/loki/loki-config.yml`).
+
+Метки потоков в Loki:
+
+| Метка | Значение |
+|---|---|
+| `job` | `docker` |
+| `service` | имя сервиса в docker compose (`app-changer`, `publisher`, ...) |
+| `container` | имя контейнера |
+| `compose_project` | имя compose-проекта |
+| `level` | `INFO`, `WARN`, `ERROR`, `DEBUG`, `TRACE`, `FATAL` (если распознан из формата лога) |
+| `env`, `project` | `local`, `itone-hub` (external labels) |
+
+Дашборд `itone-logs` позволяет фильтровать логи по сервису и уровню и искать подстроку.
+Примеры запросов в Explore (datasource Loki) или через API:
+
+```bash
+# все ERROR по app-changer за последний час
+curl -G http://localhost:3100/loki/api/v1/query_range \
+  --data-urlencode 'query={job="docker", service="app-changer", level="ERROR"}' \
+  --data-urlencode 'limit=100'
+
+# поиск подстроки по всем сервисам
+curl -G http://localhost:3100/loki/api/v1/query_range \
+  --data-urlencode 'query={job="docker"} |= "Kafka"'
+```
+
+Конфигурация: `observability/alloy/config.alloy`, `observability/loki/loki-config.yml`.
 
 | Сервис | Endpoint метрик |
 |---|---|
