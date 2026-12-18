@@ -1,0 +1,25 @@
+# Prometheus для минимального контура: config-server + generator.
+# Таргеты резолвятся по container_name в сети foodcards-network.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    env: local
+    project: itone-hub
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: quarkus-micrometer
+    metrics_path: /q/metrics
+    static_configs:
+      - targets:
+          - config-server:8080
+
+  - job_name: generator
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["generator:8090"]

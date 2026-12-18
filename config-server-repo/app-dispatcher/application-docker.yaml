@@ -1,0 +1,28 @@
+# Настройки app-dispatcher (Quarkus), профиль docker.
+# Специфичных app.* параметров у сервиса нет — здесь только runtime-настройки
+# и пример секрета из Vault.
+
+quarkus:
+  http:
+    port: 8080
+  micrometer:
+    enabled: true
+    export:
+      prometheus:
+        enabled: true
+        path: /q/metrics
+    binder:
+      jvm: true
+      system: true
+      http-server:
+        enabled: true
+  log:
+    level: INFO
+    file:
+      enabled: true
+      path: /work/logs/app-dispatcher.log
+
+# Пароль БД можно держать в Vault KV v2 (поле создаёт vault-init):
+# quarkus:
+#   datasource:
+#     password: "vault:secret/data/itone/app-dispatcher#db_password"

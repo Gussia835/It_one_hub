@@ -1,0 +1,37 @@
+# Настройки Mealcard-File-Generator (plain Java), профиль docker.
+# Ключи те же, что в app.properties (плоские через точку после разворачивания YAML).
+
+server:
+  port: 90
+  pool-size: 10
+
+metrics:
+  port: 8090
+
+temp:
+  merge:
+    interval:
+      seconds: 5
+
+send:
+  url: http://publisher:666/files
+  chunkSize: 1048576
+
+grpc:
+  host: publisher
+  port: 6666
+
+dispatcher:
+  url: http://app-dispatcher:8080
+  batch:
+    size: 100
+  sync:
+    interval:
+      seconds: 10
+  request:
+    timeout:
+      seconds: 30
+
+# Пароль БД можно держать в Vault KV v2 (поле создаёт vault-init):
+# db:
+#   password: "vault:secret/data/itone/generator#db_password"

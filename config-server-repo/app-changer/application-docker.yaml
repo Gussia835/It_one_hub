@@ -1,0 +1,41 @@
+# Настройки app-changer (Quarkus), профиль docker.
+# Runtime-параметры: интервалы планировщика, размеры батчей, Kafka-группа, node-id.
+# Внимание: quarkus.datasource.*, quarkus.liquibase.*, quarkus.hibernate-orm.* — build-time,
+# их через config-server не переопределить.
+
+quarkus:
+  http:
+    port: 8080
+  micrometer:
+    enabled: true
+    export:
+      prometheus:
+        enabled: true
+        path: /q/metrics
+    binder:
+      jvm: true
+      system: true
+      http-server:
+        enabled: true
+      kafka:
+        enabled: true
+
+app:
+  node-id: 162
+  batch-size: 50
+  process:
+    interval: 3s
+  egress:
+    interval: 2s
+    batch-size: 50
+  stuck-check:
+    interval: 5m
+  kafka:
+    group-id-prefix: app-changer-group
+    auto-offset-reset: earliest
+    poll-timeout-ms: 100
+
+# Пароль БД можно держать в Vault KV v2 (поле создаёт vault-init):
+# quarkus:
+#   datasource:
+#     password: "vault:secret/data/itone/app-changer#db_password"
