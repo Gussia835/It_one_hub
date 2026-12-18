@@ -81,21 +81,36 @@ services:
       - default
       - foodcards-network
 
-  app-adapter:
+  config-server:
     build:
-      context: ./App-adapter
-      dockerfile: Dockerfile
-    container_name: app_adapter
+      context: ./config-server
+      dockerfile: Dockerfile.native
+    container_name: config_server
     ports:
-      - "8083:8083"
+      - "8888:8888"
     environment:
-      - SPRING_DATASOURCE_URL=jdbc:oracle:thin:@//itone_oracle:1521/XE
-      - SPRING_DATASOURCE_USERNAME=ACC_APP_ADAPTER
-      - SPRING_DATASOURCE_PASSWORD=${GRU_APP_PASSWORD}
-      - SPRING_KAFKA_BOOTSTRAP_SERVERS=itone_kafka:29092
-      - KAFKA_CONCURRENCY=5
+      - JASYPT_ENCRYPTOR_PASSWORD=${JASYPT_ENCRYPTOR_PASSWORD}
+    networks:
+      - foodcards-network
+
+  app-dispatcher:
+    build:
+      context: ./app-dispatcher
+      dockerfile: Dockerfile.native
+    container_name: app_dispatcher
+    ports:
+      - "8088:8080"
+    environment:
+      - QUARKUS_PROFILE=prod
+      - QUARKUS_CONFIG_LOCATIONS=http://config_server:8888/api/v1/config/app-dispatcher/prod
+      - DISPATCHER_DB_SCHEMA=ACC_APP_DISPATCHER
+      - LIQUIBASE_ENABLED=true
+      - LOG_FILE_ENABLED=true
+      - LOG_FILE_PATH=/work/logs/app-dispatcher.log
     depends_on:
-      oracle:
+      config-server:
+        condition: service_started
+      postgres:
         condition: service_healthy
       kafka:
         condition: service_healthy
@@ -111,9 +126,9 @@ services:
       - "8089:8080"
     environment:
       - QUARKUS_PROFILE=prod
-      - QUARKUS_DATASOURCE_JDBC_URL=jdbc:postgresql://postgres_db:5432/itone_db
-      - QUARKUS_DATASOURCE_USERNAME=itone_user
-      - QUARKUS_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD}
+      - QUARKUS_CONFIG_LOCATIONS=http://config_server:8888/api/v1/config/app-changer/prod
+      - APP_DISPATCHER_ENABLED=false
+      - APP_DATASOURCE_URL=jdbc:postgresql://postgres_db:5432/itone_db
       - CHANGER_DB_SCHEMA=ACC_APP_CHANGER
       - LIQUIBASE_ENABLED=true
       - LOG_FILE_ENABLED=true
@@ -126,30 +141,10 @@ services:
       - DISPATCHER_LOGIN=${DISPATCHER_LOGIN}
       - DISPATCHER_PASSWORD=${DISPATCHER_PASSWORD}
     depends_on:
-      postgres:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-    networks:
-      - foodcards-network
-
-  app-dispatcher:
-    build:
-      context: ./app-dispatcher
-      dockerfile: Dockerfile.native
-    container_name: app_dispatcher
-    ports:
-      - "8088:8080"
-    environment:
-      - QUARKUS_PROFILE=prod
-      - QUARKUS_DATASOURCE_JDBC_URL=jdbc:postgresql://postgres_db:5432/itone_db
-      - QUARKUS_DATASOURCE_USERNAME=itone_user
-      - QUARKUS_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD}
-      - DISPATCHER_DB_SCHEMA=ACC_APP_DISPATCHER
-      - LIQUIBASE_ENABLED=true
-      - LOG_FILE_ENABLED=true
-      - LOG_FILE_PATH=/work/logs/app-dispatcher.log
-    depends_on:
+      config-server:
+        condition: service_started
+      app-dispatcher:
+        condition: service_started
       postgres:
         condition: service_healthy
       kafka:
