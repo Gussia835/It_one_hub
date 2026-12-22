@@ -1,0 +1,86 @@
+// Grafana Alloy: сбор логов docker-контейнеров It_one_hub и отправка в Loki.
+//
+// Alloy читает stdout/stderr контейнеров через Docker API (/var/run/docker.sock),
+// поэтому логирование в самих сервисах менять не нужно.
+// Метки потока: job, env, project, service, container, compose_project, level.
+
+logging {
+  level  = "info"
+  format = "logfmt"
+}
+
+// Находим только контейнеры, созданные docker compose (есть метка проекта).
+discovery.docker "itone_containers" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "5s"
+
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project"]
+  }
+}
+
+// Нормализуем имена контейнеров/сервисов в читаемые метки Loki.
+discovery.relabel "itone_containers" {
+  targets = discovery.docker.itone_containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "(.+)"
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex         = "(.+)"
+    target_label  = "compose_project"
+  }
+
+  // Исключаем сам контур наблюдаемости: иначе Alloy и Loki пишут логи в самих себя.
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "(loki|alloy)"
+    action        = "drop"
+  }
+}
+
+loki.source.docker "itone_containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.itone_containers.output
+  labels     = { job = "docker" }
+  forward_to = [loki.process.itone_logs.receiver]
+}
+
+// Выделяем уровень логирования (INFO/WARN/ERROR/...) из типовых форматов
+// logback/Quarkus. Строки без уровня (например, продолжение стектрейса)
+// сохраняются без метки level.
+loki.process "itone_logs" {
+  forward_to = [loki.write.loki.receiver]
+
+  stage.regex {
+    expression = `^(?:\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}[.,]\d{3}(?:Z|[+-]\d{2}:?\d{2})?|\d{2}:\d{2}:\d{2}[.,]\d{3})\s*(?:\[[^\]]+\]\s*)?(?P<level>TRACE|DEBUG|INFO|WARN|ERROR|FATAL)\b.*$`
+  }
+
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+}
+
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+
+  external_labels = {
+    env     = "local",
+    project = "itone-hub",
+  }
+}
