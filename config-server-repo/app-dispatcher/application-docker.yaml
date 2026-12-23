@@ -16,6 +16,17 @@ quarkus:
       system: true
       http-server:
         enabled: true
+  # Трейсинг OpenTelemetry (OTLP -> Grafana Tempo, OTLP gRPC 4317)
+  otel:
+    enabled: true
+    sdk:
+      disabled: ${OTEL_SDK_DISABLED:false}
+    service:
+      name: app-dispatcher
+    exporter:
+      otlp:
+        protocol: grpc
+        endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://tempo:4317}
   log:
     level: INFO
     file:

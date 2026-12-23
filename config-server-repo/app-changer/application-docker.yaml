@@ -19,6 +19,17 @@ quarkus:
         enabled: true
       kafka:
         enabled: true
+  # Трейсинг OpenTelemetry (OTLP -> Grafana Tempo, OTLP gRPC 4317)
+  otel:
+    enabled: true
+    sdk:
+      disabled: ${OTEL_SDK_DISABLED:false}
+    service:
+      name: app-changer
+    exporter:
+      otlp:
+        protocol: grpc
+        endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://tempo:4317}
 
 app:
   node-id: 162

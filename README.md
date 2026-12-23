@@ -51,7 +51,7 @@ docker compose -f docker-compose-generator.yml up -d --build
 | generator (HTTP / метрики) | 90 / 8090 |
 | PostgreSQL / Oracle / Kafka | 5433 / 1521 / 9092 |
 
-### Наблюдаемость (Prometheus + Grafana + Loki + Alloy)
+### Наблюдаемость (Prometheus + Grafana + Loki + Alloy + Tempo)
 
 Метрики и логи поднимаются отдельным overlay-файлом поверх любого основного compose:
 
@@ -69,12 +69,13 @@ docker compose -f docker-compose-config.yml -f docker-compose-metrics.yml \
 | kafka-exporter | `kafka-exporter` | 9308 → 9308 |
 | Loki | `loki` | 3100 → 3100 |
 | Grafana Alloy | `alloy` | 12345 → 12345 (UI/метрики) |
+| Tempo (overlay `docker-compose-tracing.yml`) | `tempo` | 3200 (UI/API), 4317 (OTLP gRPC), 4318 (OTLP HTTP) |
 
 Grafana: <http://localhost:3000>, логин `admin`, пароль — `GRAFANA_ADMIN_PASSWORD`
-(по умолчанию `admin`). Через provisioning создаются datasources `Prometheus` (uid `prometheus`)
-и `Loki` (uid `loki`), папка `itone` с дашбордами `itone-overview`, `itone-jvm`, `itone-pipeline`,
-`itone-logs` и правила алертов `ServiceDown`, `HighHttpErrorRate`, `KafkaConsumerLagHigh`,
-`JvmHeapHigh`.
+(по умолчанию `admin`). Через provisioning создаются datasources `Prometheus` (uid `prometheus`),
+`Loki` (uid `loki`) и `Tempo` (uid `tempo`), папка `itone` с дашбордами `itone-overview`,
+`itone-jvm`, `itone-pipeline`, `itone-logs` и правила алертов `ServiceDown`,
+`HighHttpErrorRate`, `KafkaConsumerLagHigh`, `JvmHeapHigh`.
 
 #### Логи: Loki + Grafana Alloy
 
@@ -123,6 +124,46 @@ curl -G http://localhost:3100/loki/api/v1/query_range \
 Бизнес-метрики используют префикс `itone_`: `itone_adapter_*`, `itone_changer_*`,
 `itone_dispatcher_*`, `itone_publisher_*`, `itone_generator_*`. В теги попадают только
 низкокардинальные значения (`result`, `reason`, `channel`, `target`, `db`, `found`).
+
+#### Трейсинг: Grafana Tempo
+
+Распределённый трейсинг поднимается отдельным overlay-файлом `docker-compose-tracing.yml`
+(профиль `tracing`) поверх основного compose и метрик (Grafana нужна для просмотра):
+
+```bash
+docker compose -f docker-compose-config.yml \
+  -f docker-compose-metrics.yml -f docker-compose-tracing.yml \
+  --profile metrics --profile tracing up -d --build
+```
+
+Как работает:
+
+- **Tempo** `grafana/tempo:2.6.1` — single-binary, хранит трейсы локально в томе `tempo_data`,
+  retention 72 часа; принимает OTLP по gRPC (`4317`) и HTTP (`4318`), конфиг —
+  `observability/tempo/tempo.yml`;
+- микросервисы отправляют трейсы по OTLP:
+  - Spring Boot (`app-adapter`, `publisher`) — `micrometer-tracing-bridge-otel`
+    + `opentelemetry-exporter-otlp` (HTTP OTLP `http://tempo:4318/v1/traces`);
+  - Quarkus (`app-changer`, `app-dispatcher`, `config-server`) — расширение
+    `quarkus-opentelemetry` (OTLP gRPC `http://tempo:4317`);
+  - `generator` — OpenTelemetry SDK + OTLP gRPC exporter, server-спаны HTTP-запросов
+    и клиентские спаны отправки файлов/синхронизации;
+- **Grafana** при провижининге получает datasource `Tempo` (uid `tempo`) с включёнными
+  node graph и связками traces → logs (Loki) / traces → metrics (Prometheus).
+
+Проверка:
+
+```bash
+curl -s http://localhost:3200/ready
+curl -s http://localhost:3200/api/status/buildinfo
+# Grafana → Explore → Tempo, либо http://localhost:3200
+```
+
+Без `--profile tracing` контейнер `tempo` не запускается; при остановленном Tempo сервисы
+продолжают работать, а экспорт трейсов просто не доставляется (отключается переменной
+`OTEL_SDK_DISABLED=true` / `TRACING_ENABLED=false`). Точка приёма OTLP переопределяется
+переменными `OTEL_EXPORTER_OTLP_ENDPOINT` (Quarkus/generator) и
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` (Spring Boot).
 
 ## Централизованная конфигурация
 
